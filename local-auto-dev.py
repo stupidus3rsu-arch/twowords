@@ -7,7 +7,12 @@ SLEEP_SECONDS = 180  # Wait 3 minutes between iterations to control API usage
 
 PROMPT = (
     "Read CLAUDE.md, ROADMAP.md, and DEVLOG.md. "
-    "Pick ONE unchecked task from ROADMAP.md (or propose and add a high-value improvement if all are done). "
+    "In every iteration, research the current state of this twowords repository: inspect relevant code, "
+    "tests, documentation, and recent history before selecting work. Use only research sources actually "
+    "available to you, and never present assumptions as verified facts. "
+    "Pick ONE unchecked task from ROADMAP.md, or identify and add ONE evidence-based, high-value "
+    "repository improvement when all listed tasks are complete. Do not finish with research or planning "
+    "alone: implement the selected improvement in this repository and verify it. "
     "Implement the changes cleanly in the codebase (including index.html or game scripts). "
     "Follow existing architecture, naming, and visual style. For character movement, combat, shaders, "
     "visual effects, or HUD work, first inspect the relevant code and rendering/UI setup. "
