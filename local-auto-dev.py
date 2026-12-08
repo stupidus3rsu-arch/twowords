@@ -1,62 +1,96 @@
+import argparse
+import datetime
+import shutil
 import subprocess
 import time
-import datetime
+from pathlib import Path
 
-BRANCH = "ai-auto-dev"
-SLEEP_SECONDS = 180  # Wait 3 minutes between iterations to control API usage
+
+DEFAULT_INTERVAL_SECONDS = 180
+REPOSITORY_ROOT = Path(__file__).resolve().parent
 
 PROMPT = (
-    "Read CLAUDE.md, ROADMAP.md, and DEVLOG.md. "
-    "In every iteration, research the current state of this twowords repository: inspect relevant code, "
-    "tests, documentation, and recent history before selecting work. Use only research sources actually "
-    "available to you, and never present assumptions as verified facts. "
-    "Pick ONE unchecked task from ROADMAP.md, or identify and add ONE evidence-based, high-value "
-    "repository improvement when all listed tasks are complete. Do not finish with research or planning "
-    "alone: implement the selected improvement in this repository and verify it. "
-    "Implement the changes cleanly in the codebase (including index.html or game scripts). "
-    "Follow existing architecture, naming, and visual style. For character movement, combat, shaders, "
-    "visual effects, or HUD work, first inspect the relevant code and rendering/UI setup. "
-    "Use stylized anime action-MMORPG principles: stepped combat timing where appropriate, clear "
-    "anticipation and impact, decoupled animation and gameplay state, buffered/cancelable combat "
-    "transitions, and server-authoritative hit validation when the project supports networking. "
-    "Design the HUD as a context-adaptive modular system: keep the world visually dominant, group "
-    "essential combat information near the lower center, and progressively reveal or fade secondary "
-    "widgets by combat and interaction context. Support glanceable indicators with optional detailed "
-    "tooltips or panels, movable/resizable layouts where the existing architecture allows, readable "
-    "controller focus and targets, and styling consistent with the game. Keep peripheral areas sparse. "
-    "Do not invent research claims or add placeholders. When establishing a reusable animation, shader, "
-    "combat, or HUD standard, record a concise rule in .claude/rules/anime-mmorpg-animation.md. "
-    "Verify there are no syntax or runtime errors. "
-    "Check off the task in ROADMAP.md and append a 3-line summary to DEVLOG.md."
+    "Research this repository before proposing a change. Inspect its actual source files, tests, "
+    "documentation, and recent Git history; do not assume files or features exist. "
+    "Use fleet mode to delegate independent, read-only research to subagents. Ask them to report "
+    "evidence and candidate improvements without editing files. As the main agent, verify their "
+    "findings, choose at most ONE small, high-value change, implement it, and run the most relevant "
+    "available checks. Prefer improving existing app behavior; do not invent product requirements, "
+    "create placeholders, or add planning/changelog files just to satisfy an assumed workflow. "
+    "If the repository lacks enough app code or evidence for a responsible change, make no edits "
+    "and explain what is missing. Never commit or push changes."
 )
 
-def run(cmd):
-    return subprocess.run(cmd, shell=True, text=True, capture_output=True)
 
-def main():
-    run(f"git checkout -B {BRANCH}")
-    print(f"[{datetime.datetime.now()}] Starting local autonomous loop on branch '{BRANCH}'...")
+def positive_seconds(value: str) -> int:
+    seconds = int(value)
+    if seconds <= 0:
+        raise argparse.ArgumentTypeError("interval must be a positive number of seconds")
+    return seconds
 
-    while True:
-        print(f"\n--- New Iteration: {datetime.datetime.now()} ---")
-        # Sync with any changes the GitHub cloud agent made
-        run(f"git pull origin {BRANCH} --rebase")
 
-        # Run Claude Code headlessly
-        result = run(f'claude -p "{PROMPT}" --allowedTools "Edit,Write,Bash,Read"')
-        print(result.stdout or result.stderr)
+def run_iteration(copilot_executable: str) -> int:
+    print(f"\n--- New iteration: {datetime.datetime.now().astimezone().isoformat()} ---", flush=True)
+    command = [
+        copilot_executable,
+        "--fleet",
+        "--prompt",
+        PROMPT,
+        "--allow-tool=write",
+        "--allow-tool=shell(npm:*)",
+        "--allow-tool=shell(npx:*)",
+        "--allow-tool=shell(node:*)",
+        "--allow-tool=shell(python:*)",
+        "--allow-tool=shell(python3:*)",
+        "--allow-tool=shell(pytest:*)",
+        "--allow-tool=shell(make:*)",
+        "--deny-tool=shell(git commit)",
+        "--deny-tool=shell(git push)",
+        "--deny-tool=shell(git reset)",
+        "--deny-tool=shell(git checkout)",
+    ]
+    result = subprocess.run(command, cwd=REPOSITORY_ROOT, check=False)
+    if result.returncode:
+        print(f"Copilot exited with status {result.returncode}.", flush=True)
+    return result.returncode
 
-        # Commit and push if files changed
-        status = run("git status --porcelain").stdout.strip()
-        if status:
-            run("git add .")
-            run('git commit -m "chore(ai-local): autonomous game & framework improvement"')
-            run(f"git push -u origin {BRANCH}")
-            print("Changes committed and pushed to GitHub.")
-        else:
-            print("No file changes detected in this pass.")
 
-        time.sleep(SLEEP_SECONDS)
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Research and make one evidence-based repository improvement per Copilot fleet run."
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="run one improvement cycle and exit instead of looping",
+    )
+    parser.add_argument(
+        "--interval",
+        type=positive_seconds,
+        default=DEFAULT_INTERVAL_SECONDS,
+        metavar="SECONDS",
+        help=f"pause between cycles (default: {DEFAULT_INTERVAL_SECONDS})",
+    )
+    args = parser.parse_args()
+
+    copilot_executable = shutil.which("copilot")
+    if copilot_executable is None:
+        parser.error("GitHub Copilot CLI ('copilot') is not installed or not on PATH")
+
+    print(
+        f"[{datetime.datetime.now().astimezone().isoformat()}] "
+        f"Starting repository improvement loop in {REPOSITORY_ROOT}.",
+        flush=True,
+    )
+    try:
+        while True:
+            run_iteration(copilot_executable)
+            if args.once:
+                break
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("\nStopped by user.", flush=True)
+
 
 if __name__ == "__main__":
     main()
